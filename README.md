@@ -78,4 +78,6 @@ TypeScript throughout; React/Vite UI; Express API; Node SQLite. Automatic additi
 
 Contributions are welcome through GitHub issues and pull requests. Include a regression test for changes to stock, time, approval, or tenant boundaries. Do not include production data, credentials, real employee records, or customer attachments.
 
+Maintainer publishing rule (James, November 28, 2026): keep the latest intended FieldOps source committed and pushed to the public [ExJtac/Fieldops repository](https://github.com/ExJtac/Fieldops) under the MIT license. Preserve honest work-in-progress and test status. Bidlark remains private; its proprietary source and data must stay separate from this standalone product. Review publishable files before pushing and exclude secrets, customer data and build output. Work in this existing checkout on a branch, update existing documentation, and check `git status --porcelain` before finishing. Temporary task artifacts belong outside the project and must be cleaned up; deleting pre-existing files requires James's explicit approval for each item.
+
 Copyright 2026 CAS-TX. Released under the [MIT license](LICENSE). Dependencies retain their own licenses.
