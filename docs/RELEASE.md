@@ -6,6 +6,10 @@ November 29, 2026 (America/Denver). Includes the security repairs below. A disti
 
 The final desktop check also found that the fixed sidebar covered an update button mounted outside the workspace layout. The notice now belongs to the workspace main region, with active operations and record dialogs blocking activation. A staged browser upgrade verified that both preparation and explicit reload were clickable and loaded the next fixture version. Offline-kit placement and encrypted-draft protection are unchanged. Tabs still running 0.3.6 or the initial 0.3.7 build may require one manual reload after saving work to receive this layout correction.
 
+Application source `61b719f04ae3d3c4f0fd0301e6976d57e5adbf2a` passed [GitHub CI](https://github.com/ExJtac/Fieldops/actions/runs/46239754001), including all 86 tests and the production build. Fresh production-only staging verified the worker dependencies, normal CSV decoding, startup, read-only enforcement and malformed-JSON handling before activation at `/home/deploy/cas-fieldops/releases/20261129-v038` and `/var/www/cas-fieldops/releases/20261129-v038`. The existing database was retained; prior releases remain available for rollback.
+
+Live checks verified health and browser version 0.3.8, exact HTML/service-worker/promotion artifacts, security headers, three read-only mutation rejections and generic malformed-JSON responses. The browser loaded the connected workspace without captured console errors. Other hosted services retained their process IDs and active status. Temporary test/build/staging artifacts were kept outside the checkout and removed after verification.
+
 ## 0.3.7 — security repairs and adversarial checks
 
 November 29, 2026 (America/Denver). Two weaknesses were reproduced against synthetic installations before repair:
@@ -15,7 +19,7 @@ November 29, 2026 (America/Denver). Two weaknesses were reproduced against synth
 
 All 86 tests pass. The new HTTP checks include normal CSV/XLSX import controls and failure recovery, concurrent import admission, malformed archives, anonymous and forged-session access, worker/viewer privilege escalation, unpublished viewer data, cross-tenant record/attachment identifiers, hostile origins and session revocation after password change/logout. Existing supplier, financial, tenant, offline, workflow and export suites remain included. Production dependency audit reports no known advisories; JSZip is now a direct dependency on the already-resolved version for the archive boundary.
 
-Review scope also included session handling, role/project checks, file access, published-viewer projections, webhook authentication/destination restrictions and offline encryption code. Tests and code review do not prove absence of vulnerabilities. No claim of independent penetration testing, security certification or compensation guarantee is made. No database migration is needed; prior records and encrypted kits retain their formats.
+Review scope also included session handling, role/project checks, file access, published-viewer projections, webhook authentication/destination restrictions and offline encryption code. Tests and code review do not prove absence of vulnerabilities. No claim of independent penetration testing or security certification is made. No database migration is needed; prior records and encrypted kits retain their formats.
 
 ## 0.3.6 — explicit updates that preserve offline work
 
