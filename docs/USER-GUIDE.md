@@ -95,7 +95,7 @@ From 0.3.6 onward, an open tab checks the published app version on reconnect, fo
 
 The offline update action is disabled while an entry has unsaved changes, a correction/review is open or an operation is running. Save the entry and finish or cancel the review first. Saved encrypted drafts do not need to be synced before updating. Reload locks the kit; unlock with the same passphrase, reconnect and sync normally. Online forms must be saved before choosing reload; the update notice warns about unsaved online changes.
 
-The first upgrade from 0.3.5 or earlier still requires manually saving work and reloading each tab, because those versions have no update notice. If the desktop sidebar covers the notice in 0.3.6, save work and manually reload once; 0.3.7 places it inside the workspace layout. A browser close/reload warning also protects unsaved offline work in 0.3.6 where the browser supports it. No data or passphrases are placed in the app shell cache.
+The first upgrade from 0.3.5 or earlier still requires manually saving work and reloading each tab, because those versions have no update notice. If the desktop sidebar covers the notice in 0.3.6 or the initial 0.3.7 build, save work and manually reload once; 0.3.8 places it inside the workspace layout. A browser close/reload warning also protects unsaved offline work in 0.3.6 where the browser supports it. No data or passphrases are placed in the app shell cache.
 
 ### Import resource limits
 

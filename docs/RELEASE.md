@@ -1,13 +1,17 @@
 # CAS FieldOps release history
 
+## 0.3.8 — desktop update activation correction
+
+November 29, 2026 (America/Denver). Includes the security repairs below. A distinct version ensures tabs on the initial 0.3.7 security build detect the corrected UI rather than treating a rebuilt bundle as already current.
+
+The final desktop check also found that the fixed sidebar covered an update button mounted outside the workspace layout. The notice now belongs to the workspace main region, with active operations and record dialogs blocking activation. A staged browser upgrade verified that both preparation and explicit reload were clickable and loaded the next fixture version. Offline-kit placement and encrypted-draft protection are unchanged. Tabs still running 0.3.6 or the initial 0.3.7 build may require one manual reload after saving work to receive this layout correction.
+
 ## 0.3.7 — security repairs and adversarial checks
 
 November 29, 2026 (America/Denver). Two weaknesses were reproduced against synthetic installations before repair:
 
 - Malformed anonymous login JSON returned 500 and the body-parser exception placed the supplied password in server logs. It now returns a generic 400 without logging or echoing the request body. Unexpected server errors log only their error type rather than entire exception objects. This was a credential exposure to log readers, not evidence that anonymous visitors could read those logs.
 - An authenticated importer could submit an XLSX under 100 KB containing over 16 MiB of expanded padding; the prior parser accepted it without an expansion budget. Actual archive bytes are now streamed through 8 MiB per-part / 32 MiB combined limits before Excel parsing. Import decoding runs in a separate worker thread with bounded JavaScript heap, a 15-second deadline and two process-wide slots. A synthetic 756 KB workbook with a large XML object graph triggered the worker heap limit, returned a controlled 413 and left the main application and subsequent valid imports usable. Import access still requires an authorized account; no anonymous import bypass was found in the tested endpoints.
-
-The final desktop check also found that the fixed sidebar covered an update button mounted outside the workspace layout. The notice now belongs to the workspace main region, with active operations and record dialogs blocking activation. A staged browser upgrade verified that both preparation and explicit reload were clickable and loaded the next fixture version. Offline-kit placement and encrypted-draft protection are unchanged. Tabs still running 0.3.6 may require one manual reload after saving work to receive this layout correction.
 
 All 86 tests pass. The new HTTP checks include normal CSV/XLSX import controls and failure recovery, concurrent import admission, malformed archives, anonymous and forged-session access, worker/viewer privilege escalation, unpublished viewer data, cross-tenant record/attachment identifiers, hostile origins and session revocation after password change/logout. Existing supplier, financial, tenant, offline, workflow and export suites remain included. Production dependency audit reports no known advisories; JSZip is now a direct dependency on the already-resolved version for the archive boundary.
 
