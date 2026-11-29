@@ -70,9 +70,17 @@ if (process.env.NODE_ENV === "production") {
 }
 const port = Number(process.env.PORT || 4328),
   host = process.env.HOST || "127.0.0.1";
-const server = app.listen(port, host, () =>
-  console.log(`CAS FieldOps running at http://${host}:${port}`),
-);
+const server = app.listen(port, host, (error?: Error) => {
+  if (error) {
+    if (eventTimer) clearInterval(eventTimer);
+    store.close();
+    console.error(
+      `CAS FieldOps could not start at http://${host}:${port}: ${error.message}`,
+    );
+    process.exit(1);
+  }
+  console.log(`CAS FieldOps running at http://${host}:${port}`);
+});
 process.on("SIGTERM", () =>
   server.close(() => {
     if (eventTimer) clearInterval(eventTimer);

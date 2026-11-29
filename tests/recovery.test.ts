@@ -99,3 +99,46 @@ test("legacy accounts migrate once; multi-workspace memberships and private stor
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("startup fails honestly when another application already owns the port", async () => {
+  const { createServer } = await import("node:net");
+  const { execFile } = await import("node:child_process");
+  const blocker = createServer();
+  await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
+  const port = (blocker.address() as import("node:net").AddressInfo).port;
+  const dir = mkdtempSync(join(tmpdir(), "fieldops-startup-"));
+  try {
+    const result = await new Promise<{
+      code: number | string | null | undefined;
+      stdout: string;
+      stderr: string;
+    }>((resolve) => {
+      execFile(
+        process.execPath,
+        ["--import", "tsx", "server/index.ts"],
+        {
+          env: {
+            ...process.env,
+            NODE_ENV: "production",
+            HOST: "127.0.0.1",
+            PORT: String(port),
+            DATABASE_PATH: join(dir, "qa.sqlite"),
+            DEMO_READ_ONLY: "false",
+          },
+          timeout: 10000,
+        },
+        (error, stdout, stderr) =>
+          resolve({ code: error?.code, stdout, stderr }),
+      );
+    });
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /could not start.*EADDRINUSE/);
+    assert.doesNotMatch(result.stdout, /FieldOps running/);
+    assert.equal(blocker.listening, true);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      blocker.close((error) => (error ? reject(error) : resolve())),
+    );
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
