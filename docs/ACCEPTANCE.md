@@ -1,4 +1,4 @@
-# Standalone acceptance — 0.3.2
+# Standalone acceptance — 0.3.3
 
 CAS FieldOps 0.3 implements the standalone material/manpower workflows from the supplied tracking brief. Live Bidlark replication is deferred until this standalone edition is used and validated. The product is MIT licensed and self-hosted. Additional isolated workspaces, module entitlements, supplier accounts, offline drafts and configurable billing/event adapters are included. Live provider deployment is configuration-dependent; SSO is outside the supplied standalone requirements.
 

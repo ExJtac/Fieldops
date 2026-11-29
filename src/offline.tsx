@@ -87,7 +87,54 @@ export function OfflineKit() {
       { scope: import.meta.env.BASE_URL },
     );
     await registration.update();
-    await navigator.serviceWorker.ready;
+    // An already-active worker does not mean the current release is cached.
+    // Require an acknowledgement after all app files have been downloaded.
+    await new Promise<void>((resolve, reject) => {
+      const worker =
+        registration.installing || registration.waiting || registration.active;
+      if (!worker) {
+        reject(
+          new Error("Offline installation could not start. Please retry."),
+        );
+        return;
+      }
+      const channel = new MessageChannel();
+      let sent = false;
+      const finish = (error?: string) => {
+        clearTimeout(timer);
+        worker.removeEventListener("statechange", changed);
+        channel.port1.close();
+        channel.port2.close();
+        error ? reject(new Error(error)) : resolve();
+      };
+      const changed = () => {
+        if (worker.state === "redundant")
+          finish(
+            "Offline app installation failed. Reconnect and retry; existing drafts are retained.",
+          );
+        if (worker.state === "activated" && !sent) {
+          sent = true;
+          worker.postMessage({ type: "PREPARE_OFFLINE_SHELL" }, [
+            channel.port2,
+          ]);
+        }
+      };
+      const timer = setTimeout(
+        () =>
+          finish(
+            "Offline preparation timed out. Reconnect and retry; existing drafts are retained.",
+          ),
+        30000,
+      );
+      channel.port1.onmessage = (event) =>
+        finish(
+          event.data?.ok
+            ? undefined
+            : event.data?.error || "Offline preparation failed. Please retry.",
+        );
+      worker.addEventListener("statechange", changed);
+      changed();
+    });
   }
   return (
     <main className="offline-kit">

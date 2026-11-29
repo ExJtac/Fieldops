@@ -81,6 +81,7 @@ const nav = [
 ] as const;
 async function api(path: string, body?: any, method = "POST") {
   const r = await fetch(BASE + path, {
+    signal: body === undefined ? AbortSignal.timeout(15000) : undefined,
     method: body === undefined ? "GET" : method,
     headers:
       body === undefined
@@ -91,8 +92,17 @@ async function api(path: string, body?: any, method = "POST") {
           },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error || "Request failed");
+  const data = await r.json().catch(() => null);
+  if (!r.ok)
+    throw Object.assign(
+      new Error(
+        data?.error ||
+          `FieldOps could not complete the request (${r.status}). Try again when the connection is restored.`,
+      ),
+      { status: r.status },
+    );
+  if (!data)
+    throw new Error("FieldOps returned an unreadable response. Please retry.");
   return data;
 }
 function Badge({ children }: { children: ReactNode }) {
@@ -151,6 +161,8 @@ function App() {
     [menu, setMenu] = useState(false),
     [users, setUsers] = useState<Row[]>([]),
     [reportSection, setReportSection] = useState("");
+  const [connectionError, setConnectionError] = useState("");
+  const [connecting, setConnecting] = useState(false);
   const [boardCapacity, setBoardCapacity] = useState<Row[]>([]);
   useEffect(() => {
     let current = true;
@@ -175,21 +187,46 @@ function App() {
     };
   }, [view, project, week, ws]);
   const refresh = async () => {
+    setConnecting(true);
     try {
       const w = await api("/api/v1/workspace");
       setWs(w);
       setSetup(false);
-    } catch (e) {
-      setWs(null);
+      setConnectionError("");
+      return true;
+    } catch (e: any) {
+      if (e.status === 401 || e.status === 403) {
+        setWs(null);
+        setSetup(false);
+        setConnectionError("");
+      } else
+        setConnectionError(
+          e.message ||
+            "Could not reach FieldOps. Check your connection and retry.",
+        );
+      return false;
+    } finally {
+      setConnecting(false);
+    }
+  };
+  const connect = async () => {
+    setConnecting(true);
+    setConnectionError("");
+    try {
+      const s = await api("/api/setup");
+      setSetup(s.required);
+      if (!s.required) await refresh();
+    } catch (e: any) {
+      setConnectionError(
+        e.message ||
+          "Could not reach FieldOps. Check your connection and retry.",
+      );
+    } finally {
+      setConnecting(false);
     }
   };
   useEffect(() => {
-    api("/api/setup")
-      .then((s) => {
-        setSetup(s.required);
-        if (!s.required) void refresh();
-      })
-      .catch((e) => setError(e.message));
+    void connect();
   }, []);
   useEffect(() => {
     if (ws?.actor.role === "admin" && !ws?.readOnly && view === "settings")
@@ -340,8 +377,31 @@ function App() {
   );
   const reportLink = (format: string) =>
     `${BASE}/api/v1/reports/${format}?projectId=${encodeURIComponent(project)}&section=${encodeURIComponent(reportSection)}`;
-  if (setup === null)
-    return <div className="loading">Connecting to FieldOps…</div>;
+  if (setup === null || (!ws && connectionError))
+    return (
+      <main className="loading">
+        <h1>
+          {connectionError
+            ? "Connection interrupted"
+            : "Connecting to FieldOps…"}
+        </h1>
+        {connectionError && (
+          <>
+            <p role="alert">{connectionError}</p>
+            <button
+              className="primary"
+              disabled={connecting}
+              onClick={() => void connect()}
+            >
+              {connecting ? "Connecting…" : "Retry connection"}
+            </button>
+          </>
+        )}
+        <p>
+          <a href="#offline">Open saved offline field kit</a>
+        </p>
+      </main>
+    );
   if (!ws)
     return (
       <Auth
@@ -365,12 +425,23 @@ function App() {
       .reduce((s, a) => s + a.hours, 0);
   if (actor.role === "vendor")
     return (
-      <VendorPortal
-        ws={ws}
-        api={api}
-        refresh={refresh}
-        signOut={() => void api("/api/logout", {}).then(() => setWs(null))}
-      />
+      <>
+        {connectionError && (
+          <div className="message error" role="alert">
+            <strong>Showing the last loaded supplier workspace.</strong>{" "}
+            {connectionError}
+            <button disabled={connecting} onClick={() => void refresh()}>
+              Retry refresh
+            </button>
+          </div>
+        )}
+        <VendorPortal
+          ws={ws}
+          api={api}
+          refresh={refresh}
+          signOut={() => void api("/api/logout", {}).then(() => setWs(null))}
+        />
+      </>
     );
   return (
     <div className="app">
@@ -394,6 +465,7 @@ function App() {
           ws={ws}
           api={api}
           onSwitch={() => {
+            setWs(null);
             setProject("");
             setModal(null);
             setDetail(null);
@@ -484,13 +556,21 @@ function App() {
           </div>
           <div className="header-right">
             <span className="saved">
-              <i /> Database connected
+              <i />{" "}
+              {connecting
+                ? "Refreshing…"
+                : connectionError
+                  ? "Refresh failed"
+                  : "Database connected"}
             </span>
             <button
               className="icon-button"
               aria-label="Refresh workspace"
+              disabled={connecting}
               onClick={() =>
-                action(() => api("/api/v1/workspace"), "Workspace refreshed")
+                void refresh().then((ok) => {
+                  if (ok) setNotice("Workspace refreshed");
+                })
               }
             >
               <RefreshCw size={16} />
@@ -498,6 +578,16 @@ function App() {
           </div>
         </header>
         <div className="content">
+          {connectionError && (
+            <div className="message error" role="alert">
+              <strong>Showing the last loaded workspace.</strong>{" "}
+              {connectionError}
+              <button disabled={connecting} onClick={() => void refresh()}>
+                Retry refresh
+              </button>
+              <a href="#offline">Open saved offline field kit</a>
+            </div>
+          )}
           <div className="scope-bar">
             <label>
               PROJECT{" "}
@@ -2143,7 +2233,7 @@ function App() {
               CAS FieldOps <b>·</b> Open source. On your terms.
             </span>
             <span>
-              v0.3.2 ·{" "}
+              v0.3.3 ·{" "}
               {actor.role === "admin" ? "Workspace administrator" : actor.role}
             </span>
           </footer>
