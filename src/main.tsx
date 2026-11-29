@@ -382,6 +382,7 @@ function App() {
   if (setup === null || (!ws && connectionError))
     return (
       <main className="loading">
+        <AppUpdate />
         <h1>
           {connectionError
             ? "Connection interrupted"
@@ -406,19 +407,22 @@ function App() {
     );
   if (!ws)
     return (
-      <Auth
-        setup={setup}
-        error={error}
-        onSubmit={async (values) => {
-          setError("");
-          try {
-            await api(setup ? "/api/setup" : "/api/login", values);
-            await refresh();
-          } catch (e: any) {
-            setError(e.message);
-          }
-        }}
-      />
+      <>
+        <AppUpdate />
+        <Auth
+          setup={setup}
+          error={error}
+          onSubmit={async (values) => {
+            setError("");
+            try {
+              await api(setup ? "/api/setup" : "/api/login", values);
+              await refresh();
+            } catch (e: any) {
+              setError(e.message);
+            }
+          }}
+        />
+      </>
     );
   const readyCount = readies.filter((r: Row) => r.status === "Ready").length,
     actual = forecasts.reduce((s: number, f: Row) => s + (f.actual || 0), 0),
@@ -428,6 +432,7 @@ function App() {
   if (actor.role === "vendor")
     return (
       <>
+        <AppUpdate />
         {connectionError && (
           <div className="message error" role="alert">
             <strong>Showing the last loaded supplier workspace.</strong>{" "}
@@ -544,6 +549,7 @@ function App() {
         </div>
       </aside>
       <main>
+        <AppUpdate blocked={busy || !!modal} />
         <header className="topbar">
           <div className="breadcrumb">
             <button
@@ -3507,14 +3513,7 @@ function Root() {
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, []);
-  return offline ? (
-    <OfflineKit />
-  ) : (
-    <>
-      <AppUpdate />
-      <App />
-    </>
-  );
+  return offline ? <OfflineKit /> : <App />;
 }
 createRoot(document.getElementById("root")!).render(<Root />);
 function Evidence({
