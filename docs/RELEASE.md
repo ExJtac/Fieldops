@@ -10,6 +10,10 @@ All 83 tests pass, including a shipped-service-worker regression for concurrent 
 
 First upgrade: users on 0.3.5 or earlier must save and manually reload each tab once; the new notice cannot run retroactively in old JavaScript. No database migration or encrypted-vault format change. Import/export behavior is unchanged; the full suite includes the coded-payroll XLSX workflow.
 
+Application source `77b5d0bb1b4891982276d40fbe4bf519de87e772` passed [GitHub CI](https://github.com/ExJtac/Fieldops/actions/runs/46238083573) with all 83 tests and the production build. Fresh synthetic staging passed before activation at `/home/deploy/cas-fieldops/releases/20261129-v036` and `/var/www/cas-fieldops/releases/20261129-v036`. The database was retained, and v0.3.5 remains available for rollback through the service/scoped Caddy paths.
+
+Live health, HTML version, update bundle, exact worker/promotion artifacts and three read-only mutation routes passed. The browser loaded v0.3.6 without captured console errors. Other hosted services retained their process IDs and active status. Task-owned temporary files were kept outside the checkout and removed after verification.
+
 ## 0.3.5 — offline split shifts and job cost codes
 
 November 29, 2026 (America/Denver). Field crews can now enter actual start times and choose job cost codes while disconnected, including separate shift segments on the same assignment. The encrypted kit includes only assigned-project code identifiers, descriptions and labor types, with no rates. The queue displays the recorded start/code; corrections use the same validation as new entries. Only codes matching the assigned project and labor type are offered. Invalid hours, malformed times and shifts crossing midnight are rejected before saving; server validation remains authoritative at sync.
