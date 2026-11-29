@@ -8,7 +8,11 @@ A clear conflict offers **Reload saved kit**. It preserves the new-entry fields 
 
 The prior implementation was reproduced accepting two competing saves while retaining only one draft. Two new IndexedDB regression tests cover competing saves, reload/review, fresh initialization, erase and stale resurrection. The complete suite has 80 passing tests. `fake-indexeddb` is a development-only testing dependency; it is not shipped in the browser or required by the production server. Browser verification used two tabs of a separate synthetic installation: tab A saved, tab B was rejected without losing its typed note, reload/review saved both drafts, and both tabs recovered both records. Lock/unlock cleared unsaved private text while retaining saved encrypted drafts.
 
-Upgrade guidance: reload all existing FieldOps tabs after upgrading so they use the new protection; a tab still running older application code cannot enforce the new checks. Deployment evidence is recorded after publication.
+Upgrade guidance: reload all existing FieldOps tabs after upgrading so they use the new protection; a tab still running older application code cannot enforce the new checks.
+
+Application source `8041648e3da6fbc814487aebfc1054019bf7de02` passed [GitHub CI](https://github.com/ExJtac/Fieldops/actions/runs/46234925766), including all 80 tests and the production build. Fresh synthetic staging passed before activating `/home/deploy/cas-fieldops/releases/20261128-v034` and `/var/www/cas-fieldops/releases/20261128-v034`. The database and schema were retained. Previous v0.3.3 installations remain available for rollback by restoring their paths in the FieldOps service and scoped Caddy include.
+
+Live verification passed for health version 0.3.4, the new concurrency UI bundle, matching promotion/service-worker artifacts and read-only rejection of project, inventory and billing-webhook writes. The live browser displayed v0.3.4 with no captured console errors. Other hosted services, including Bidlark, retained their process IDs and active status. Temporary test/build/staging artifacts were kept outside the checkout and cleaned up after verification.
 
 ## 0.3.3 — connection and offline recovery
 
