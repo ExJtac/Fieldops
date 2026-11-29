@@ -70,7 +70,13 @@ self.addEventListener("message", (event) => {
   if (event.data?.type !== "PREPARE_OFFLINE_SHELL") return;
   event.waitUntil(
     prepareShell().then(
-      () => event.ports[0]?.postMessage({ ok: true }),
+      async (response) => {
+        const html = await response.clone().text();
+        const version = html.match(
+          /<meta name="fieldops-version" content="([^"]+)"/,
+        )?.[1];
+        event.ports[0]?.postMessage({ ok: true, version });
+      },
       () =>
         event.ports[0]?.postMessage({
           ok: false,

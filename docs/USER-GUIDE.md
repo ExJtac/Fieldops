@@ -88,3 +88,11 @@ Offline preparation reports success only after the app files are available. If p
 If another tab has changed the encrypted kit, FieldOps blocks a stale save and offers **Reload saved kit**. Reload, review the entry, and save again. New-entry fields and selected photos stay on screen; reopen draft corrections and work-package reviews against the current saved records. Locking the kit clears unsaved form text and selected photos, while saved encrypted drafts remain.
 
 After an upgrade, reload all FieldOps tabs before continuing offline work so every tab runs the current protection.
+
+### Updating without losing offline work
+
+From 0.3.6 onward, an open tab checks the published app version on reconnect, focus and once a minute while visible. When another version is available, save your work, choose **Prepare update**, then **Reload this tab**. Preparation verifies the complete cached version for devices using the offline kit. Failure leaves the current tab and saved kit available. Updates never reload other tabs automatically.
+
+The offline update action is disabled while an entry has unsaved changes, a correction/review is open or an operation is running. Save the entry and finish or cancel the review first. Saved encrypted drafts do not need to be synced before updating. Reload locks the kit; unlock with the same passphrase, reconnect and sync normally. Online forms must be saved before choosing reload; the update notice warns about unsaved online changes.
+
+The first upgrade from 0.3.5 or earlier still requires manually saving work and reloading each tab, because those versions have no update notice. A browser close/reload warning also protects unsaved offline work in 0.3.6 where the browser supports it. No data or passphrases are placed in the app shell cache.

@@ -1,3 +1,4 @@
+import { version as appVersion } from "../package.json";
 import { effectiveCrew, crewName } from "./crews.js";
 import express from "express";
 import {
@@ -87,7 +88,7 @@ export function createApp(store: Store) {
     }
     next();
   });
-  app.get("/api/health", (_q, r) => r.json({ ok: true, version: "0.3.5" }));
+  app.get("/api/health", (_q, r) => r.json({ ok: true, version: appVersion }));
   app.use("/api", (q, _r, next) => {
     if (readOnly && !["GET", "HEAD"].includes(q.method))
       return next(

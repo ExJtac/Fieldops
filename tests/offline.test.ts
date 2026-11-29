@@ -147,7 +147,7 @@ function shellHarness(scope = "/Tracking/app/") {
     network.set(
       origin + scope,
       response(
-        `<script src="${scope}assets/${version}.js"></script><link href="${scope}assets/${version}.css">`,
+        `<meta name="fieldops-version" content="${version}"><script src="${scope}assets/${version}.js"></script><link href="${scope}assets/${version}.css">`,
       ),
     );
     network.set(
@@ -449,5 +449,28 @@ test("offline time entry caches only assigned cost codes and validates the same 
         kit.costCodes,
       ),
     /labor type/,
+  );
+});
+
+test("update handoff acknowledges the complete cached version independently to concurrent tabs", async () => {
+  const h = shellHarness();
+  h.stage("0.3.5");
+  await h.install();
+  h.stage("0.3.6");
+  h.network.delete(h.origin + h.scope + "assets/0.3.6.woff");
+  assert.equal((await h.prepare()).ok, false);
+  assert.match(await (await h.request())!.text(), /content="0.3.5"/);
+  h.stage("0.3.6");
+  const replies = await Promise.all([h.prepare(), h.prepare()]);
+  assert.equal(replies.length, 2);
+  for (const reply of replies) {
+    assert.equal(reply.ok, true);
+    assert.equal(reply.version, "0.3.6");
+  }
+  h.network.clear();
+  assert.match(await (await h.request())!.text(), /content="0.3.6"/);
+  assert.equal(
+    await (await h.request(h.scope + "assets/0.3.6.js", "cors"))!.text(),
+    "0.3.6",
   );
 });

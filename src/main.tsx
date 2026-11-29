@@ -1,3 +1,5 @@
+import { AppUpdate } from "./app-update";
+import { version as appVersion } from "../package.json";
 import React, { useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -2233,7 +2235,7 @@ function App() {
               CAS FieldOps <b>·</b> Open source. On your terms.
             </span>
             <span>
-              v0.3.5 ·{" "}
+              v{appVersion} ·{" "}
               {actor.role === "admin" ? "Workspace administrator" : actor.role}
             </span>
           </footer>
@@ -3505,7 +3507,14 @@ function Root() {
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, []);
-  return offline ? <OfflineKit /> : <App />;
+  return offline ? (
+    <OfflineKit />
+  ) : (
+    <>
+      <AppUpdate />
+      <App />
+    </>
+  );
 }
 createRoot(document.getElementById("root")!).render(<Root />);
 function Evidence({

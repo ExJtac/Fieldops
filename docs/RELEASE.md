@@ -1,5 +1,15 @@
 # CAS FieldOps release history
 
+## 0.3.6 — explicit updates that preserve offline work
+
+November 29, 2026 (America/Denver). Previously, an open tab did not advertise newer app files or provide an update handoff. Tabs now check the published shell version on reconnect/focus and once per minute while visible. The version comes from the built HTML, rather than assuming the server package and browser assets were deployed together. **Prepare update** verifies the downloaded cached release for existing offline installations; a separate **Reload this tab** action activates it. Other tabs never reload automatically. Online-only installations remain opted out of service-worker caching.
+
+Offline entry changes, active operations and open corrections/reviews block preparation and reload. A supported browser's close/reload warning also protects that unsaved work. Saved drafts stay encrypted in IndexedDB; no kit write, deletion or passphrase storage is part of updating. Online forms have an explicit save-before-reload notice. Existing transactional multiple-tab draft protections remain unchanged. App/server/footer versions now share package metadata, and build-time HTML advertises the browser version.
+
+All 83 tests pass, including a shipped-service-worker regression for concurrent version acknowledgements, failed asset downloads and offline recovery of the complete new version. A real browser test served two builds in sequence: tab A saved while disconnected, tab B encountered and recovered a stale-kit conflict, and an update notice left tab A's typed note intact with preparation disabled. Saving that note retained all three drafts. Opening a correction disabled the final reload. Tab A updated alone, reloaded/unlocked while disconnected, then reconnected and synced all three drafts. Tab B stayed on the old version until its own explicit update, then recovered all three sync receipts. Server verification found exactly three Draft timecards with the original notes and hours. Browser network overrides were reset and both kits were locked afterward.
+
+First upgrade: users on 0.3.5 or earlier must save and manually reload each tab once; the new notice cannot run retroactively in old JavaScript. No database migration or encrypted-vault format change. Import/export behavior is unchanged; the full suite includes the coded-payroll XLSX workflow.
+
 ## 0.3.5 — offline split shifts and job cost codes
 
 November 29, 2026 (America/Denver). Field crews can now enter actual start times and choose job cost codes while disconnected, including separate shift segments on the same assignment. The encrypted kit includes only assigned-project code identifiers, descriptions and labor types, with no rates. The queue displays the recorded start/code; corrections use the same validation as new entries. Only codes matching the assigned project and labor type are offered. Invalid hours, malformed times and shifts crossing midnight are rejected before saving; server validation remains authoritative at sync.

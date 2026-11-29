@@ -1921,3 +1921,6 @@ summary {
     justify-content: flex-start;
   }
 }
+
+.app-update { padding: 16px 24px; background: #fff4d8; color: #352b14; border-bottom: 2px solid #bd8a30; }
+.app-update p { margin: 8px 0; }

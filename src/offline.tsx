@@ -1,3 +1,5 @@
+import { AppUpdate } from "./app-update";
+import { prepareShell } from "./offline-shell";
 import React, { useEffect, useRef, useState } from "react";
 import {
   readVault,
@@ -54,6 +56,17 @@ export function OfflineKit() {
     [editing, setEditing] = useState<R | null>(null);
   const savedEnvelope = useRef<Envelope | undefined>(undefined);
   const performing = useRef(false);
+  const [dirty, setDirty] = useState(false);
+  const updateBlocked = busy || dirty || !!editing || !!rebase;
+  useEffect(() => {
+    if (!updateBlocked) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [updateBlocked]);
   const [stale, setStale] = useState(false);
   useEffect(() => {
     void readVault()
@@ -124,69 +137,9 @@ export function OfflineKit() {
   };
   const current = vault?.packages.find((p: R) => p.assignmentId === selected);
   const update = (k: string, v: any) => setForm({ ...form, [k]: v });
-  async function prepareShell() {
-    if (!("serviceWorker" in navigator))
-      throw new Error("This browser does not support offline app installation");
-    if (import.meta.env.DEV)
-      throw new Error(
-        "Offline installation requires the production build (npm run build, then NODE_ENV=production npm start)",
-      );
-    const registration = await navigator.serviceWorker.register(
-      import.meta.env.BASE_URL + "fieldops-sw.js",
-      { scope: import.meta.env.BASE_URL },
-    );
-    await registration.update();
-    // An already-active worker does not mean the current release is cached.
-    // Require an acknowledgement after all app files have been downloaded.
-    await new Promise<void>((resolve, reject) => {
-      const worker =
-        registration.installing || registration.waiting || registration.active;
-      if (!worker) {
-        reject(
-          new Error("Offline installation could not start. Please retry."),
-        );
-        return;
-      }
-      const channel = new MessageChannel();
-      let sent = false;
-      const finish = (error?: string) => {
-        clearTimeout(timer);
-        worker.removeEventListener("statechange", changed);
-        channel.port1.close();
-        channel.port2.close();
-        error ? reject(new Error(error)) : resolve();
-      };
-      const changed = () => {
-        if (worker.state === "redundant")
-          finish(
-            "Offline app installation failed. Reconnect and retry; existing drafts are retained.",
-          );
-        if (worker.state === "activated" && !sent) {
-          sent = true;
-          worker.postMessage({ type: "PREPARE_OFFLINE_SHELL" }, [
-            channel.port2,
-          ]);
-        }
-      };
-      const timer = setTimeout(
-        () =>
-          finish(
-            "Offline preparation timed out. Reconnect and retry; existing drafts are retained.",
-          ),
-        30000,
-      );
-      channel.port1.onmessage = (event) =>
-        finish(
-          event.data?.ok
-            ? undefined
-            : event.data?.error || "Offline preparation failed. Please retry.",
-        );
-      worker.addEventListener("statechange", changed);
-      changed();
-    });
-  }
   return (
     <main className="offline-kit">
+      <AppUpdate blocked={updateBlocked} offline />
       <header className="page-heading">
         <div>
           <span className="eyebrow">CAS FIELDOPS · OFFLINE FIELD KIT</span>
@@ -302,6 +255,7 @@ export function OfflineKit() {
                 <button
                   disabled={busy}
                   onClick={() => {
+                    setDirty(false);
                     setVault(null);
                     setPass("");
                     setFiles([]);
@@ -465,6 +419,7 @@ export function OfflineKit() {
                   </p>
                 ))}
                 <form
+                  onChange={() => setDirty(true)}
                   onSubmit={(e) => {
                     e.preventDefault();
                     void perform(async () => {
@@ -502,6 +457,7 @@ export function OfflineKit() {
                         ...vault,
                         drafts: [...vault.drafts, draft],
                       });
+                      setDirty(false);
                       setFiles([]);
                       setForm({ ...form, quantity: 0, notes: "" });
                       setMessage(
@@ -1016,6 +972,7 @@ export function OfflineKit() {
                   new URL(import.meta.env.BASE_URL, location.origin).href
                 )
                   await r.unregister();
+              setDirty(false);
               setVault(null);
               setPass("");
               setFiles([]);

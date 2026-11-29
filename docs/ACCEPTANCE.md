@@ -1,4 +1,4 @@
-# Standalone acceptance — 0.3.5
+# Standalone acceptance — 0.3.6
 
 CAS FieldOps 0.3 implements the standalone material/manpower workflows from the supplied tracking brief. Live Bidlark replication is deferred until this standalone edition is used and validated. The product is MIT licensed and self-hosted. Additional isolated workspaces, module entitlements, supplier accounts, offline drafts and configurable billing/event adapters are included. Live provider deployment is configuration-dependent; SSO is outside the supplied standalone requirements.
 
@@ -44,3 +44,5 @@ The 0.3.3 reliability continuation adds service-worker cache-failure/upgrade cov
 Version 0.3.4 adds two IndexedDB concurrency regressions (80 tests total), verified two-tab conflict/reload recovery and clearing unsaved private text on lock. Existing encrypted kits retain their format. See [release evidence](RELEASE.md).
 
 Version 0.3.5 adds offline split-shift time and assigned job cost codes. The suite now has 82 tests, including a complete authenticated sync/retry/overlap/approval/payroll-XLSX workflow. A disconnected browser saved and corrected two coded shifts, then synced both with their exact start times and codes. Existing concurrency and cache recovery regressions remain included.
+
+Version 0.3.6 adds explicit per-tab update preparation/reload, guards unsaved offline work and retains encrypted drafts. The 83-test suite includes concurrent cache-version acknowledgement and failed-upgrade recovery. A real two-tab browser upgrade preserved typed work, three encrypted drafts and subsequent sync receipts; see [release evidence](RELEASE.md). This is functional verification, not independent security certification.
