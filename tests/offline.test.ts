@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seal, unseal, fieldPackages } from "../src/offline-vault.js";
+import {
+  seal,
+  unseal,
+  fieldPackages,
+  offlineEntryPayload,
+  offlineStartTime,
+} from "../src/offline-vault.js";
 test("offline vault authenticates encrypted drafts, rejects tampering and never stores supplier or payroll fields", async () => {
   const ws = {
     actor: {
@@ -355,4 +361,93 @@ test("stale offline initialization and erase cannot discard newer work or resurr
   } finally {
     globalThis.indexedDB = previous;
   }
+});
+
+test("offline time entry caches only assigned cost codes and validates the same start/code fields for creation and correction", () => {
+  const work = {
+    assignmentId: "a",
+    projectId: "p",
+    taskId: "t",
+    workerId: "w",
+    date: "2026-12-01",
+    start: 8,
+    unit: "ea",
+    laborType: "field",
+  };
+  const code = {
+    id: "code",
+    projectId: "p",
+    code: "INSTALL",
+    description: "Install",
+    laborType: "field",
+    privateRate: 999,
+  };
+  const kit = fieldPackages({
+    actor: { id: "u", org: "org", role: "worker" },
+    data: {
+      assignment: [
+        { ...work, id: "a", version: 1, status: "Planned", hours: 8 },
+      ],
+      task: [{ id: "t", version: 1, unit: "ea", laborType: "field" }],
+      project: [{ id: "p", name: "Job" }],
+      worker: [{ id: "w", name: "Worker" }],
+      costCode: [code, { ...code, id: "foreign", projectId: "other" }],
+    },
+    readiness: [],
+  });
+  assert.equal(kit.costCodes.length, 1);
+  assert.ok(!JSON.stringify(kit).includes("privateRate"));
+  assert.equal(kit.packages[0].laborType, "field");
+  const values = {
+    start: "13:30",
+    regular: 3,
+    overtime: 1,
+    quantity: 2,
+    costCodeId: "code",
+    notes: "Reviewed actual",
+  };
+  const payload = offlineEntryPayload(
+    work,
+    "fieldEntry",
+    values,
+    kit.costCodes,
+  );
+  assert.ok("start" in payload && "costCodeId" in payload);
+  assert.equal(payload.start, 13.5);
+  assert.equal(payload.costCodeId, "code");
+  assert.equal(offlineStartTime(payload.start), "13:30");
+  const legacy = offlineEntryPayload(work, "fieldEntry", {
+    regular: 4,
+    quantity: 0,
+  });
+  assert.ok("start" in legacy);
+  assert.equal(legacy.start, 8);
+  for (const bad of [
+    { start: "24:00" },
+    { start: "09:90" },
+    { start: "" },
+    { regular: NaN },
+    { overtime: -1 },
+    { quantity: -1 },
+    { start: "22:00", regular: 4 },
+    { costCodeId: "foreign" },
+  ])
+    assert.throws(() =>
+      offlineEntryPayload(
+        work,
+        "fieldEntry",
+        { ...values, ...bad },
+        kit.costCodes,
+      ),
+    );
+  assert.throws(
+    () =>
+      offlineEntryPayload(
+        { ...work, laborType: "pm" },
+        "fieldEntry",
+        values,
+        kit.costCodes,
+      ),
+    /labor type/,
+  );
 });

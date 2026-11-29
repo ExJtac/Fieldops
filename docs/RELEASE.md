@@ -1,5 +1,13 @@
 # CAS FieldOps release history
 
+## 0.3.5 — offline split shifts and job cost codes
+
+November 29, 2026 (America/Denver). Field crews can now enter actual start times and choose job cost codes while disconnected, including separate shift segments on the same assignment. The encrypted kit includes only assigned-project code identifiers, descriptions and labor types, with no rates. The queue displays the recorded start/code; corrections use the same validation as new entries. Only codes matching the assigned project and labor type are offered. Invalid hours, malformed times and shifts crossing midnight are rejected before saving; server validation remains authoritative at sync.
+
+All 82 tests pass, including an authenticated workflow that syncs two coded four-hour segments, retries without duplication, rejects overlaps and wrong-project/labor codes, approves hours and production, and verifies the two exact codes in a payroll XLSX with eight hours and $200 modeled gross. A real disconnected browser reloaded/unlocked the cached shell, saved two drafts, corrected their starts to 08:00 and 13:00, then reconnected and synced both. Server records retained the exact starts, four hours each and distinct codes; both remained Draft pending normal approval. The kit was locked after verification. Existing multiple-tab protection and interrupted-cache upgrade coverage remain in the full suite.
+
+Upgrade: reload all FieldOps tabs and use **Refresh assigned work** while online to cache job cost codes. Existing encrypted kits and drafts remain readable. Uncoded entries remain available for review before payroll export. No database/schema migration is required. Import behavior is unchanged.
+
 ## 0.3.4 — protect offline drafts across tabs
 
 November 28, 2026 (America/Denver). Saving or erasing an encrypted kit now checks the previously loaded envelope within the same IndexedDB write transaction. A stale tab cannot overwrite newer drafts, replace a kit created by another tab, erase newer work or resurrect an erased kit. Offline operations coordinate across tabs with Web Locks where supported; the transactional stale-write check remains enforced without Web Locks. Repeated clicks in one tab cannot start overlapping operations.

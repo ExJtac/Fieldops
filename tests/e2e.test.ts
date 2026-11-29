@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import ExcelJS from "exceljs";
+import { fieldPackages, offlineEntryPayload } from "../src/offline-vault.js";
 import { createApp } from "../server/app.js";
 import { Store } from "../server/store.js";
 import { processEvents } from "../server/events.js";
@@ -1530,6 +1531,197 @@ test("E2E shared substitute stock covers each physical unit once and reroutes sc
         );
     assert.equal(used.get(parts[0].id), 10);
     assert.equal(used.get(parts[2].id), 10);
+  } finally {
+    await h.close();
+  }
+});
+
+test("E2E offline split shift: coded drafts sync once, reject overlaps, approve and export exact payroll rows", async () => {
+  const h = await harness(),
+    a = h.admin;
+  try {
+    const p = await a.create("project", { name: "Split shift job" });
+    const other = await a.create("project", { name: "Other job" });
+    const task = await a.create("task", {
+      projectId: p.id,
+      name: "Install",
+      section: "Area A",
+      target: 20,
+      unit: "ea",
+      unitHours: 1,
+    });
+    const worker = await a.create("worker", {
+      name: "Split shift worker",
+      trade: "Electrical",
+    });
+    await a.create("assignment", {
+      projectId: p.id,
+      taskId: task.id,
+      workerId: worker.id,
+      date: "2026-12-01",
+      start: 8,
+      hours: 8,
+    });
+    const morningCode = await a.create("costCode", {
+      projectId: p.id,
+      code: "ROUGH",
+      description: "Rough in",
+      laborType: "field",
+    });
+    const afternoonCode = await a.create("costCode", {
+      projectId: p.id,
+      code: "FINISH",
+      description: "Finish",
+      laborType: "field",
+    });
+    const foreignCode = await a.create("costCode", {
+      projectId: other.id,
+      code: "OTHER",
+      description: "Other",
+      laborType: "field",
+    });
+    const pmCode = await a.create("costCode", {
+      projectId: p.id,
+      code: "PM",
+      description: "Management",
+      laborType: "pm",
+    });
+    const w = (await h.account("worker", [p.id], { workerId: worker.id }))
+      .client;
+    const kit = fieldPackages(await w.ws()),
+      work = kit.packages[0];
+    assert.ok(!kit.costCodes.some((c: R) => c.id === foreignCode.id));
+    const context = {
+      assignmentId: work.assignmentId,
+      assignmentVersion: work.assignmentVersion,
+      taskVersion: work.taskVersion,
+    };
+    const input = {
+      start: "08:00",
+      regular: 4,
+      overtime: 0,
+      quantity: 4,
+      costCodeId: morningCode.id,
+    };
+    const first = {
+      mode: "fieldEntry",
+      context,
+      payload: offlineEntryPayload(work, "fieldEntry", input, kit.costCodes),
+    };
+    await a.request(
+      "/api/v1/operations/fieldSync",
+      { ...first, payload: { ...first.payload, costCodeId: foreignCode.id } },
+      "POST",
+      400,
+    );
+    await a.request(
+      "/api/v1/operations/fieldSync",
+      { ...first, payload: { ...first.payload, costCodeId: pmCode.id } },
+      "POST",
+      400,
+    );
+    assert.equal((await a.ws()).data.time.length, 0);
+    const key = randomUUID();
+    const morning = await w.request(
+      "/api/v1/operations/fieldSync",
+      first,
+      "POST",
+      200,
+      key,
+    );
+    const repeated = await w.request(
+      "/api/v1/operations/fieldSync",
+      first,
+      "POST",
+      200,
+      key,
+    );
+    assert.equal(morning.time.id, repeated.time.id);
+    const second = {
+      mode: "fieldEntry",
+      context,
+      payload: offlineEntryPayload(
+        work,
+        "fieldEntry",
+        { ...input, start: "13:00", quantity: 6, costCodeId: afternoonCode.id },
+        kit.costCodes,
+      ),
+    };
+    const overlap = await w.request(
+      "/api/v1/operations/fieldSync",
+      { ...second, payload: { ...second.payload, start: 11 } },
+      "POST",
+      409,
+    );
+    assert.match(overlap.error, /overlap/i);
+    const afternoon = await w.op("fieldSync", second);
+    let ws = await a.ws();
+    assert.equal(ws.data.time.length, 2);
+    assert.equal(ws.data.production.length, 2);
+    assert.equal(ws.forecast.find((f: R) => f.taskId === task.id).actual, 0);
+    for (const entry of [morning, afternoon]) {
+      const reviewed = await w.op("workerReview", {
+        id: entry.time.id,
+        version: entry.time.version,
+      });
+      const submitted = await w.transition("time", reviewed, "Submitted");
+      await a.transition("time", submitted, "Approved");
+      await a.transition("production", entry.production, "Approved");
+    }
+    ws = await a.ws();
+    assert.equal(ws.forecast.find((f: R) => f.taskId === task.id).actual, 8);
+    assert.equal(
+      ws.forecast.find((f: R) => f.taskId === task.id).installed,
+      10,
+    );
+    const finance = await h.account("finance", [p.id]);
+    await a.op("grants", {
+      userId: finance.user.id,
+      projectIds: [p.id],
+      payroll: true,
+    });
+    await finance.client.op("rate", {
+      workerId: worker.id,
+      effective: "2026-01-01",
+      rate: 25,
+      overtimeMultiplier: 1.5,
+      currency: "USD",
+      reason: "Synthetic payroll acceptance",
+    });
+    const query = new URLSearchParams({
+      projectId: p.id,
+      from: "2026-12-01",
+      to: "2026-12-01",
+      payroll: "true",
+      consent: "confirmed",
+    });
+    const report = await finance.client.request(
+      "/api/v1/analytics/view?" + query,
+    );
+    assert.deepEqual(report.tables.Payroll.map((r: R) => r.costCode).sort(), [
+      "FINISH",
+      "ROUGH",
+    ]);
+    assert.equal(
+      report.tables.Payroll.reduce((n: number, r: R) => n + r.modeledGross, 0),
+      200,
+    );
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(
+      await finance.client.request("/api/v1/analytics/xlsx?" + query),
+    );
+    const sheet = workbook.getWorksheet("Payroll")!;
+    assert.equal(sheet.rowCount, 3);
+    const headers = sheet.getRow(1).values as any[];
+    const codeColumn = headers.indexOf("costCode");
+    assert.ok(codeColumn > 0);
+    assert.deepEqual(
+      [
+        sheet.getRow(2).getCell(codeColumn).value,
+        sheet.getRow(3).getCell(codeColumn).value,
+      ].sort(),
+      ["FINISH", "ROUGH"],
+    );
   } finally {
     await h.close();
   }

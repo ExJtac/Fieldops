@@ -166,44 +166,133 @@ export async function eraseVault(expected: Envelope | undefined) {
 export function fieldPackages(ws: any) {
   if (!["worker", "foreman", "pm", "admin"].includes(ws.actor.role))
     throw new Error("Field-work permission required");
+  const assignments = (ws.data.assignment || [])
+    .filter((a: any) => a.status !== "Cancelled")
+    .slice(0, 1000);
+  const projects = new Set(assignments.map((a: any) => a.projectId));
   return {
+    costCodes: (ws.data.costCode || [])
+      .filter((c: any) => projects.has(c.projectId))
+      .map((c: any) => ({
+        id: c.id,
+        projectId: c.projectId,
+        code: c.code,
+        description: c.description,
+        laborType: c.laborType,
+      })),
     account: { id: ws.actor.id, org: ws.actor.org, name: ws.actor.name },
     cachedAt: new Date().toISOString(),
-    packages: (ws.data.assignment || [])
-      .filter((a: any) => a.status !== "Cancelled")
-      .slice(0, 1000)
-      .map((a: any) => {
-        const t = ws.data.task.find((t: any) => t.id === a.taskId),
-          p = ws.data.project.find((p: any) => p.id === a.projectId),
-          w = ws.data.worker.find((w: any) => w.id === a.workerId);
-        return {
-          assignmentId: a.id,
-          assignmentVersion: a.version,
-          taskVersion: t.version,
-          projectId: a.projectId,
-          taskId: a.taskId,
-          workerId: a.workerId,
-          date: a.date,
-          start: a.start ?? 7,
-          hours: a.hours,
-          plannedQuantity: a.plannedQuantity ?? null,
-          project: p?.name,
-          task: t.name,
-          worker: w?.name,
-          unit: t.unit,
-          target: t.target,
-          instructions: t.instructions,
-          permits: t.permits || "",
-          materials: (
-            ws.readiness.find((r: any) => r.taskId === a.taskId)?.lines || []
-          ).map((l: any) => ({
-            part: l.partNumber,
-            quantity: l.quantity,
-            unit: l.unit,
-            coverage: l.coverage,
-            risk: l.risk,
-          })),
-        };
-      }),
+    packages: assignments.map((a: any) => {
+      const t = ws.data.task.find((t: any) => t.id === a.taskId),
+        p = ws.data.project.find((p: any) => p.id === a.projectId),
+        w = ws.data.worker.find((w: any) => w.id === a.workerId);
+      return {
+        assignmentId: a.id,
+        assignmentVersion: a.version,
+        taskVersion: t.version,
+        projectId: a.projectId,
+        taskId: a.taskId,
+        workerId: a.workerId,
+        date: a.date,
+        start: a.start ?? 7,
+        hours: a.hours,
+        plannedQuantity: a.plannedQuantity ?? null,
+        project: p?.name,
+        task: t.name,
+        worker: w?.name,
+        unit: t.unit,
+        target: t.target,
+        laborType: t.laborType ?? null,
+        instructions: t.instructions,
+        permits: t.permits || "",
+        materials: (
+          ws.readiness.find((r: any) => r.taskId === a.taskId)?.lines || []
+        ).map((l: any) => ({
+          part: l.partNumber,
+          quantity: l.quantity,
+          unit: l.unit,
+          coverage: l.coverage,
+          risk: l.risk,
+        })),
+      };
+    }),
   };
+}
+
+export function offlineCostCodes(work: any, codes: any[] = []) {
+  return codes.filter(
+    (c) => c.projectId === work.projectId && c.laborType === work.laborType,
+  );
+}
+// One boundary for new entries and corrections; the server remains authoritative at sync.
+export function offlineEntryPayload(
+  work: any,
+  mode: string,
+  values: any,
+  costCodes: any[] = [],
+) {
+  const common = {
+    projectId: work.projectId,
+    taskId: work.taskId,
+    workerId: work.workerId,
+    date: work.date,
+    notes: values.notes || "",
+  };
+  if (mode === "checkin") {
+    if (!["Present", "Absent", "Delayed"].includes(values.status))
+      throw new Error("Choose a valid check-in status");
+    return { ...common, status: values.status };
+  }
+  const number = (value: unknown, label: string, max: number) => {
+    if (
+      (typeof value !== "number" && typeof value !== "string") ||
+      value === "" ||
+      (typeof value === "string" && !value.trim())
+    )
+      throw new Error(`Enter a valid ${label}`);
+    const result = Number(value);
+    if (!Number.isFinite(result) || result < 0 || result > max)
+      throw new Error(`Enter a valid ${label}`);
+    return result;
+  };
+  const quantity = number(values.quantity ?? 0, "installed quantity", 1e9);
+  if (mode === "production") {
+    if (!quantity) throw new Error("Enter a positive installed quantity");
+    return { ...common, quantity, unit: work.unit };
+  }
+  if (mode !== "fieldEntry") throw new Error("Choose a valid entry type");
+  let rawStart = values.start ?? work.start ?? 7;
+  if (typeof rawStart === "string" && rawStart.includes(":")) {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(rawStart))
+      throw new Error("Enter a valid start time");
+    const [h, m] = rawStart.split(":").map(Number);
+    rawStart = h + m / 60;
+  }
+  const start = number(rawStart, "start time (00:00–23:45)", 23.75);
+  const regular = number(values.regular, "regular hours", 16);
+  const overtime = number(values.overtime ?? 0, "overtime hours", 16);
+  if (regular + overtime <= 0 || start + regular + overtime > 24)
+    throw new Error("Hours must be positive and end within this work day");
+  const costCodeId = values.costCodeId || "";
+  if (
+    costCodeId &&
+    !offlineCostCodes(work, costCodes).some((c) => c.id === costCodeId)
+  )
+    throw new Error(
+      "Choose a cached job cost code for this project and labor type; refresh assigned work if needed",
+    );
+  return {
+    ...common,
+    start,
+    regular,
+    overtime,
+    costCodeId,
+    quantity,
+    unit: work.unit,
+  };
+}
+export function offlineStartTime(value: number | string | undefined) {
+  if (typeof value === "string") return value;
+  const minutes = Math.round((value ?? 7) * 60);
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }

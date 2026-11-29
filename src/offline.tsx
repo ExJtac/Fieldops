@@ -6,6 +6,9 @@ import {
   unseal,
   eraseVault,
   fieldPackages,
+  offlineEntryPayload,
+  offlineCostCodes,
+  offlineStartTime,
   assertVaultCurrent,
   VaultConflictError,
   type Envelope,
@@ -38,6 +41,8 @@ export function OfflineKit() {
     [selected, setSelected] = useState(""),
     [form, setForm] = useState<R>({
       mode: "fieldEntry",
+      start: 7,
+      costCodeId: "",
       regular: 8,
       overtime: 0,
       quantity: 0,
@@ -305,6 +310,8 @@ export function OfflineKit() {
                     setSelected("");
                     setForm({
                       mode: "fieldEntry",
+                      start: 7,
+                      costCodeId: "",
                       regular: 8,
                       overtime: 0,
                       quantity: 0,
@@ -423,7 +430,13 @@ export function OfflineKit() {
                   const p = vault.packages.find(
                     (p: R) => p.assignmentId === e.target.value,
                   );
-                  if (p) setForm({ ...form, regular: p.hours });
+                  if (p)
+                    setForm({
+                      ...form,
+                      regular: p.hours,
+                      start: p.start ?? 7,
+                      costCodeId: "",
+                    });
                 }}
               >
                 <option value="">Choose an assignment</option>
@@ -463,32 +476,12 @@ export function OfflineKit() {
                         throw new Error(
                           "Sync existing drafts before adding more than 100",
                         );
-                      const { projectId, taskId, workerId, date, start, unit } =
-                        current;
-                      const payload = {
-                        projectId,
-                        taskId,
-                        workerId,
-                        date,
-                        start,
-                        unit,
-                        regular: Number(form.regular),
-                        overtime: Number(form.overtime),
-                        quantity: Number(form.quantity),
-                        notes: form.notes,
-                        status: form.status,
-                      };
-                      if (
-                        form.mode === "fieldEntry" &&
-                        (payload.regular + payload.overtime <= 0 ||
-                          payload.start + payload.regular + payload.overtime >
-                            24)
-                      )
-                        throw new Error(
-                          "Enter valid hours within this work day",
-                        );
-                      if (form.mode === "production" && payload.quantity <= 0)
-                        throw new Error("Enter a positive installed quantity");
+                      const payload = offlineEntryPayload(
+                        current,
+                        form.mode,
+                        form,
+                        vault.costCodes || [],
+                      );
                       const draft = {
                         id: crypto.randomUUID(),
                         key: crypto.randomUUID(),
@@ -533,6 +526,40 @@ export function OfflineKit() {
                         <option value="checkin">Daily check-in</option>
                       </select>
                     </label>
+                    {form.mode === "fieldEntry" && (
+                      <>
+                        <label>
+                          Start time
+                          <input
+                            required
+                            type="time"
+                            value={offlineStartTime(form.start)}
+                            onChange={(e) => update("start", e.target.value)}
+                          />
+                        </label>
+                        <label>
+                          Job cost code
+                          <select
+                            value={form.costCodeId || ""}
+                            onChange={(e) =>
+                              update("costCodeId", e.target.value)
+                            }
+                          >
+                            <option value="">
+                              Uncoded — review before payroll export
+                            </option>
+                            {offlineCostCodes(
+                              current,
+                              vault.costCodes || [],
+                            ).map((c: R) => (
+                              <option key={c.id} value={c.id}>
+                                {c.code} · {c.description}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </>
+                    )}
                     {form.mode === "fieldEntry" &&
                       ["regular", "overtime"].map((k) => (
                         <label key={k}>
@@ -652,6 +679,17 @@ export function OfflineKit() {
                   {d.payload.quantity || 0} {d.payload.unit} installed ·{" "}
                   {d.files.length} files · {d.status}
                 </p>
+                {d.mode === "fieldEntry" && (
+                  <p>
+                    Start {offlineStartTime(d.payload.start ?? d.package.start)}{" "}
+                    · Job code{" "}
+                    {(vault.costCodes || []).find(
+                      (c: R) => c.id === d.payload.costCodeId,
+                    )?.code ||
+                      d.payload.costCodeId ||
+                      "Uncoded"}
+                  </p>
+                )}
                 {d.error && <p className="error">{d.error}</p>}
                 {d.receipt && (
                   <p>Server receipt: {d.receipt.time?.id || d.receipt.id}</p>
@@ -829,7 +867,59 @@ export function OfflineKit() {
             a new retry key.
           </p>
           <div className="form-grid">
-            {["regular", "overtime", "quantity"].map((k) => (
+            {editing.mode === "fieldEntry" && (
+              <>
+                <label>
+                  Corrected start time
+                  <input
+                    type="time"
+                    required
+                    value={offlineStartTime(
+                      editing.payload.start ?? editing.package.start,
+                    )}
+                    onChange={(e) =>
+                      setEditing({
+                        ...editing,
+                        payload: { ...editing.payload, start: e.target.value },
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  Corrected job cost code
+                  <select
+                    value={editing.payload.costCodeId || ""}
+                    onChange={(e) =>
+                      setEditing({
+                        ...editing,
+                        payload: {
+                          ...editing.payload,
+                          costCodeId: e.target.value,
+                        },
+                      })
+                    }
+                  >
+                    <option value="">
+                      Uncoded — review before payroll export
+                    </option>
+                    {offlineCostCodes(
+                      editing.package,
+                      vault?.costCodes || [],
+                    ).map((c: R) => (
+                      <option key={c.id} value={c.id}>
+                        {c.code} · {c.description}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+            {(editing.mode === "fieldEntry"
+              ? ["regular", "overtime", "quantity"]
+              : editing.mode === "production"
+                ? ["quantity"]
+                : []
+            ).map((k) => (
               <label key={k}>
                 {k}
                 <input
@@ -866,12 +956,19 @@ export function OfflineKit() {
             disabled={busy}
             onClick={() =>
               void perform(async () => {
+                const payload = offlineEntryPayload(
+                  editing.package,
+                  editing.mode,
+                  editing.payload,
+                  vault?.costCodes || [],
+                );
                 await persist({
                   ...vault,
                   drafts: vault!.drafts.map((r: R) =>
                     r.id === editing.id
                       ? {
                           ...editing,
+                          payload,
                           key: crypto.randomUUID(),
                           status: "Queued",
                           error: "",
