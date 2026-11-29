@@ -8,6 +8,10 @@ All 82 tests pass, including an authenticated workflow that syncs two coded four
 
 Upgrade: reload all FieldOps tabs and use **Refresh assigned work** while online to cache job cost codes. Existing encrypted kits and drafts remain readable. Uncoded entries remain available for review before payroll export. No database/schema migration is required. Import behavior is unchanged.
 
+Application source `80a4e00029c74e29980d810bc89d500518a5f394` passed [GitHub CI](https://github.com/ExJtac/Fieldops/actions/runs/46237136576), including all 82 tests and the production build. Fresh synthetic staging passed before activation at `/home/deploy/cas-fieldops/releases/20261129-v035` and `/var/www/cas-fieldops/releases/20261129-v035`. The existing database was retained. Previous v0.3.4 installations remain available for rollback by restoring their paths in the FieldOps service and scoped Caddy include.
+
+Live checks passed for health version 0.3.5, the new offline form bundle, exact service-worker/promotion artifacts and read-only rejection of project, inventory and billing-webhook writes. The live browser loaded the connected workspace and displayed v0.3.5 with no captured console errors. Other hosted services retained their process IDs and active status. Only the FieldOps service and its scoped promotion route changed. Temporary test/build/staging artifacts were kept outside the checkout and removed after verification.
+
 ## 0.3.4 — protect offline drafts across tabs
 
 November 28, 2026 (America/Denver). Saving or erasing an encrypted kit now checks the previously loaded envelope within the same IndexedDB write transaction. A stale tab cannot overwrite newer drafts, replace a kit created by another tab, erase newer work or resurrect an erased kit. Offline operations coordinate across tabs with Web Locks where supported; the transactional stale-write check remains enforced without Web Locks. Repeated clicks in one tab cannot start overlapping operations.
