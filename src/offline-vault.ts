@@ -105,32 +105,63 @@ export async function readVault(): Promise<Envelope | undefined> {
     database.close();
   }
 }
-export async function writeVault(envelope: Envelope) {
+export class VaultConflictError extends Error {
+  constructor() {
+    super(
+      "This kit changed in another tab. Reload the saved kit before continuing. Your entry has not overwritten the saved drafts.",
+    );
+    this.name = "VaultConflictError";
+  }
+}
+function sameEnvelope(a: Envelope | undefined, b: Envelope | undefined) {
+  return (
+    a?.version === b?.version &&
+    a?.salt === b?.salt &&
+    a?.iv === b?.iv &&
+    a?.ciphertext === b?.ciphertext
+  );
+}
+export async function assertVaultCurrent(expected: Envelope | undefined) {
+  if (!sameEnvelope(await readVault(), expected))
+    throw new VaultConflictError();
+}
+async function changeVault(
+  envelope: Envelope | undefined,
+  expected: Envelope | undefined,
+) {
   const database = await db();
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = database.transaction("vault", "readwrite");
-      tx.objectStore("vault").put(envelope, "active");
+      const objectStore = tx.objectStore("vault");
+      let conflict: VaultConflictError | undefined;
+      const current = objectStore.get("active");
+      current.onsuccess = () => {
+        if (!sameEnvelope(current.result, expected)) {
+          conflict = new VaultConflictError();
+          tx.abort();
+          return;
+        }
+        if (envelope) objectStore.put(envelope, "active");
+        else objectStore.delete("active");
+      };
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error || new Error("Offline save aborted"));
+      tx.onabort = () =>
+        reject(conflict || tx.error || new Error("Offline save aborted"));
     });
   } finally {
     database.close();
   }
 }
-export async function eraseVault() {
-  const database = await db();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = database.transaction("vault", "readwrite");
-      tx.objectStore("vault").clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } finally {
-    database.close();
-  }
+export async function writeVault(
+  envelope: Envelope,
+  expected: Envelope | undefined,
+) {
+  await changeVault(envelope, expected);
+}
+export async function eraseVault(expected: Envelope | undefined) {
+  await changeVault(undefined, expected);
 }
 export function fieldPackages(ws: any) {
   if (!["worker", "foreman", "pm", "admin"].includes(ws.actor.role))

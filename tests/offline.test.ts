@@ -272,3 +272,87 @@ test("offline shell rejects HTML asset fallbacks and acknowledges preparation fa
     ),
   );
 });
+
+import { IDBFactory } from "fake-indexeddb";
+import {
+  readVault,
+  writeVault,
+  eraseVault,
+  assertVaultCurrent,
+  VaultConflictError,
+} from "../src/offline-vault.js";
+
+test("two offline tabs cannot overwrite each other's saved drafts; reload and reviewed save preserves both", async () => {
+  const previous = globalThis.indexedDB;
+  globalThis.indexedDB = new IDBFactory();
+  const pass = "synthetic-concurrent-offline-passphrase";
+  try {
+    const original = await seal({ drafts: [] }, pass);
+    await writeVault(original, undefined);
+    const tabA = await readVault(),
+      tabB = await readVault();
+    const nextA = await seal(
+      { drafts: [{ id: "A", notes: "first tab entry" }] },
+      pass,
+    );
+    const nextB = await seal(
+      { drafts: [{ id: "B", notes: "second tab entry" }] },
+      pass,
+    );
+    const outcomes = await Promise.allSettled([
+      writeVault(nextA, tabA),
+      writeVault(nextB, tabB),
+    ]);
+    assert.equal(outcomes.filter((r) => r.status === "fulfilled").length, 1);
+    const rejected = outcomes.find(
+      (r) => r.status === "rejected",
+    ) as PromiseRejectedResult;
+    assert.ok(rejected.reason instanceof VaultConflictError);
+    const saved = (await readVault())!;
+    const winner = await unseal(saved, pass);
+    assert.equal(winner.drafts.length, 1);
+    await assert.rejects(assertVaultCurrent(tabA), VaultConflictError);
+    await assert.rejects(writeVault(nextB, tabB), VaultConflictError);
+    assert.deepEqual(await unseal((await readVault())!, pass), winner);
+    const loser = winner.drafts[0].id === "A" ? { id: "B" } : { id: "A" };
+    await writeVault(
+      await seal({ drafts: [...winner.drafts, loser] }, pass),
+      saved,
+    );
+    assert.deepEqual(
+      (await unseal((await readVault())!, pass)).drafts
+        .map((d: any) => d.id)
+        .sort(),
+      ["A", "B"],
+    );
+    assert.ok(!JSON.stringify(await readVault()).includes("first tab entry"));
+  } finally {
+    globalThis.indexedDB = previous;
+  }
+});
+
+test("stale offline initialization and erase cannot discard newer work or resurrect an erased kit", async () => {
+  const previous = globalThis.indexedDB;
+  globalThis.indexedDB = new IDBFactory();
+  const pass = "synthetic-offline-delete-passphrase";
+  try {
+    const initial = await seal({ drafts: [] }, pass);
+    await writeVault(initial, undefined);
+    await assert.rejects(
+      writeVault(await seal({ drafts: ["competing setup"] }, pass), undefined),
+      VaultConflictError,
+    );
+    const revised = await seal({ drafts: ["new work"] }, pass);
+    await writeVault(revised, initial);
+    await assert.rejects(eraseVault(initial), VaultConflictError);
+    assert.deepEqual(await unseal((await readVault())!, pass), {
+      drafts: ["new work"],
+    });
+    await eraseVault(revised);
+    assert.equal(await readVault(), undefined);
+    await assert.rejects(writeVault(initial, revised), VaultConflictError);
+    assert.equal(await readVault(), undefined);
+  } finally {
+    globalThis.indexedDB = previous;
+  }
+});

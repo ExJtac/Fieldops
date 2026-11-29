@@ -1,4 +1,4 @@
-# Standalone acceptance — 0.3.3
+# Standalone acceptance — 0.3.4
 
 CAS FieldOps 0.3 implements the standalone material/manpower workflows from the supplied tracking brief. Live Bidlark replication is deferred until this standalone edition is used and validated. The product is MIT licensed and self-hosted. Additional isolated workspaces, module entitlements, supplier accounts, offline drafts and configurable billing/event adapters are included. Live provider deployment is configuration-dependent; SSO is outside the supplied standalone requirements.
 
@@ -40,3 +40,5 @@ Browser acceptance used synthetic local records: the material grid/timeline and 
 The public installation remains a synthetic read-only demonstration. The self-hosted program provides the writable workflows. Operator credentials/configuration are required to activate external billing and destination-specific event delivery. The standalone program does not claim live Bidlark integration.
 
 The 0.3.3 reliability continuation adds service-worker cache-failure/upgrade coverage and occupied-port startup regression coverage, bringing the suite to 78 passing tests. See the 0.3.3 section of [release evidence](RELEASE.md) for browser recovery checks.
+
+Version 0.3.4 adds two IndexedDB concurrency regressions (80 tests total), verified two-tab conflict/reload recovery and clearing unsaved private text on lock. Existing encrypted kits retain their format. See [release evidence](RELEASE.md).

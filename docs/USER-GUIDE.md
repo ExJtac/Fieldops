@@ -82,3 +82,9 @@ Never put sensitive payroll values into general notes. Use the restricted rate s
 If startup cannot reach FieldOps, use **Retry connection**, or open the saved offline field kit if it was prepared on this device. If a workspace refresh fails, the current view stays visible with a warning that it contains previously loaded data. Use **Retry refresh** after reconnecting. An expired or revoked session returns to sign-in.
 
 Offline preparation reports success only after the app files are available. If preparation fails or times out, reconnect and retry; your previously saved encrypted kit remains. A failed app upgrade or temporary server error falls back to the last complete cached shell. A first-time installation still requires a working connection.
+
+### Offline work in more than one tab
+
+If another tab has changed the encrypted kit, FieldOps blocks a stale save and offers **Reload saved kit**. Reload, review the entry, and save again. New-entry fields and selected photos stay on screen; reopen draft corrections and work-package reviews against the current saved records. Locking the kit clears unsaved form text and selected photos, while saved encrypted drafts remain.
+
+After an upgrade, reload all FieldOps tabs before continuing offline work so every tab runs the current protection.

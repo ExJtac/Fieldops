@@ -1,5 +1,15 @@
 # CAS FieldOps release history
 
+## 0.3.4 — protect offline drafts across tabs
+
+November 28, 2026 (America/Denver). Saving or erasing an encrypted kit now checks the previously loaded envelope within the same IndexedDB write transaction. A stale tab cannot overwrite newer drafts, replace a kit created by another tab, erase newer work or resurrect an erased kit. Offline operations coordinate across tabs with Web Locks where supported; the transactional stale-write check remains enforced without Web Locks. Repeated clicks in one tab cannot start overlapping operations.
+
+A clear conflict offers **Reload saved kit**. It preserves the new-entry fields and selected photos so the user can review and save again; existing draft corrections and work-package reviews must be reopened. Locking clears unsaved form text, selected photos and open correction/review state. Existing encrypted kits retain their current format and passphrase.
+
+The prior implementation was reproduced accepting two competing saves while retaining only one draft. Two new IndexedDB regression tests cover competing saves, reload/review, fresh initialization, erase and stale resurrection. The complete suite has 80 passing tests. `fake-indexeddb` is a development-only testing dependency; it is not shipped in the browser or required by the production server. Browser verification used two tabs of a separate synthetic installation: tab A saved, tab B was rejected without losing its typed note, reload/review saved both drafts, and both tabs recovered both records. Lock/unlock cleared unsaved private text while retaining saved encrypted drafts.
+
+Upgrade guidance: reload all existing FieldOps tabs after upgrading so they use the new protection; a tab still running older application code cannot enforce the new checks. Deployment evidence is recorded after publication.
+
 ## 0.3.3 — connection and offline recovery
 
 November 28, 2026 (America/Denver). Startup errors now show a retry action and access to the saved offline kit. Failed workspace refreshes retain the last loaded view with a clear warning; expired or revoked sessions return to sign-in. Refresh issues one workspace request, and read requests have a bounded timeout. Writes are not automatically retried.

@@ -1,6 +1,6 @@
 {
   "name": "cas-fieldops",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Open-source construction material and manpower tracking",
   "type": "module",
   "license": "MIT",
@@ -37,6 +37,7 @@
     "@types/pdfkit": "^0.17.7",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "fake-indexeddb": "^6.2.8",
     "prettier": "^3.10.1",
     "typescript": "^5.9.0"
   },

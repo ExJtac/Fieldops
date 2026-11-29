@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   readVault,
   writeVault,
@@ -6,6 +6,9 @@ import {
   unseal,
   eraseVault,
   fieldPackages,
+  assertVaultCurrent,
+  VaultConflictError,
+  type Envelope,
 } from "./offline-vault";
 type R = Record<string, any>;
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -44,25 +47,66 @@ export function OfflineKit() {
     [files, setFiles] = useState<R[]>([]),
     [rebase, setRebase] = useState<R | null>(null),
     [editing, setEditing] = useState<R | null>(null);
+  const savedEnvelope = useRef<Envelope | undefined>(undefined);
+  const performing = useRef(false);
+  const [stale, setStale] = useState(false);
   useEffect(() => {
     void readVault()
-      .then((v) => setExists(!!v))
+      .then((v) => {
+        savedEnvelope.current = v;
+        setExists(!!v);
+      })
       .catch((e) => setError(e.message));
   }, []);
-  const perform = async (fn: () => Promise<void>) => {
+  const perform = async (fn: () => Promise<void>, reload = false) => {
+    if (performing.current) return;
+    performing.current = true;
     setError("");
     setBusy(true);
     try {
-      await fn();
+      const operation = async () => {
+        if (!reload && vault) await assertVaultCurrent(savedEnvelope.current);
+        await fn();
+      };
+      if (navigator.locks)
+        await navigator.locks.request("cas-fieldops-offline-vault", operation);
+      else await operation();
     } catch (e: any) {
+      if (e instanceof VaultConflictError) setStale(true);
       setError(e.message);
     } finally {
+      performing.current = false;
       setBusy(false);
     }
   };
   const persist = async (next: R) => {
-    await writeVault(await seal(next, pass));
+    const expected = savedEnvelope.current;
+    const encrypted = await seal(next, pass);
+    await writeVault(encrypted, expected);
+    savedEnvelope.current = encrypted;
     setVault(next);
+  };
+  const reloadSaved = async () => {
+    const encrypted = await readVault();
+    if (encrypted && vault) {
+      const latest = await unseal(encrypted, pass);
+      if (
+        latest.account.id !== vault.account.id ||
+        latest.account.org !== vault.account.org
+      )
+        throw new Error(
+          "The saved kit now belongs to another account. Lock this kit before unlocking the current one.",
+        );
+      setVault(latest);
+    } else setVault(null);
+    savedEnvelope.current = encrypted;
+    setExists(!!encrypted);
+    setRebase(null);
+    setEditing(null);
+    setStale(false);
+    setMessage(
+      "Latest saved kit loaded. Review your entry before saving again; reopen any draft correction or work-package review.",
+    );
   };
   const checkAccount = (ws: R) => {
     if (
@@ -157,6 +201,22 @@ export function OfflineKit() {
           {error}
         </p>
       )}
+      {stale && (
+        <section className="panel">
+          <h2>Another tab changed this kit</h2>
+          <p>
+            Load the latest saved drafts before continuing. New-entry fields and
+            selected photos stay on this screen. Draft corrections and
+            work-package reviews must be reopened.
+          </p>
+          <button
+            disabled={busy}
+            onClick={() => void perform(reloadSaved, true)}
+          >
+            Reload saved kit
+          </button>
+        </section>
+      )}
       {message && <p role="status">{message}</p>}
       {!vault && (
         <section className="panel vendor-record">
@@ -170,7 +230,10 @@ export function OfflineKit() {
                 if (exists) {
                   const encrypted = await readVault();
                   if (!encrypted) throw new Error("No vault on this device");
-                  setVault(await unseal(encrypted, pass));
+                  const unlocked = await unseal(encrypted, pass);
+                  savedEnvelope.current = encrypted;
+                  setVault(unlocked);
+                  setStale(false);
                 } else {
                   const ws = await request("/api/v1/workspace");
                   if (ws.readOnly)
@@ -238,6 +301,19 @@ export function OfflineKit() {
                     setPass("");
                     setFiles([]);
                     setRebase(null);
+                    setEditing(null);
+                    setSelected("");
+                    setForm({
+                      mode: "fieldEntry",
+                      regular: 8,
+                      overtime: 0,
+                      quantity: 0,
+                      notes: "",
+                      status: "Present",
+                    });
+                    setStale(false);
+                    setError("");
+                    setMessage("");
                   }}
                 >
                   Lock kit
@@ -829,7 +905,8 @@ export function OfflineKit() {
             )
               return;
             void perform(async () => {
-              await eraseVault();
+              await eraseVault(savedEnvelope.current);
+              savedEnvelope.current = undefined;
               for (const key of await caches.keys())
                 if (
                   key.startsWith("fieldops-shell-") &&
