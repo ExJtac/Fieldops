@@ -654,3 +654,350 @@ test("supplier portal isolates vendor records, blocks internal endpoints, and re
     store.close();
   }
 });
+
+test("anonymous malformed JSON never writes supplied credentials into server logs", async () => {
+  const store = new Store(":memory:"),
+    server = createApp(store).listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const url = `http://127.0.0.1:${(server.address() as any).port}`;
+  const logs: any[] = [],
+    original = console.error;
+  console.error = (...values: any[]) => {
+    logs.push(values);
+  };
+  try {
+    const response = await fetch(url + "/api/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: '{"password":"synthetic-private-password",',
+    });
+    assert.deepEqual(
+      {
+        status: response.status,
+        loggedCredential: JSON.stringify(logs).includes(
+          "synthetic-private-password",
+        ),
+      },
+      { status: 400, loggedCredential: false },
+    );
+    assert.ok(
+      !JSON.stringify(await response.json()).includes(
+        "synthetic-private-password",
+      ),
+    );
+    assert.equal((await fetch(url + "/api/v1/workspace")).status, 401);
+  } finally {
+    console.error = original;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    store.close();
+  }
+});
+
+test("spreadsheet import rejects compressed expansion before parsing and still imports normal workbooks", async () => {
+  const { default: JSZip } = await import("jszip");
+  const store = new Store(":memory:"),
+    server = createApp(store).listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const url = `http://127.0.0.1:${(server.address() as any).port}`;
+  try {
+    const setup = await fetch(url + "/api/setup", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        organization: "Import QA",
+        email: "import-security@test.invalid",
+        name: "Admin",
+        password: "synthetic-import-password",
+      }),
+    });
+    assert.equal(setup.status, 200);
+    const cookie = setup.headers.get("set-cookie")!.split(";")[0];
+    const workbook = new ExcelJS.Workbook();
+    workbook.addWorksheet("Import").addRows([
+      ["partNumber", "quantity"],
+      ["SYNTHETIC", 3],
+    ]);
+    const normal = Buffer.from(await workbook.xlsx.writeBuffer());
+    const zip = await JSZip.loadAsync(normal);
+    zip.file("ignored-padding.txt", "x".repeat(16 * 1024 * 1024));
+    const expanded = await zip.generateAsync({
+      type: "nodebuffer",
+      compression: "DEFLATE",
+    });
+    assert.ok(expanded.length < 100_000);
+    const request = (body: Buffer, authenticated = true) =>
+      fetch(url + "/api/v1/intake/decode", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(authenticated ? { cookie } : {}),
+        },
+        body: JSON.stringify({
+          format: "xlsx",
+          base64: body.toString("base64"),
+        }),
+      });
+    assert.equal((await request(expanded, false)).status, 401);
+    const rejected = await request(expanded);
+    assert.equal(rejected.status, 413);
+    assert.match((await rejected.json()).error, /expanded|uncompressed/i);
+    const control = await request(normal);
+    assert.equal(control.status, 200);
+    assert.deepEqual((await control.json()).rows, [
+      { partNumber: "SYNTHETIC", quantity: 3 },
+    ]);
+    const concurrent = await Promise.all([
+      request(normal),
+      request(normal),
+      request(normal),
+    ]);
+    assert.deepEqual(concurrent.map((r) => r.status).sort(), [200, 200, 429]);
+    assert.equal(
+      (await request(normal)).status,
+      200,
+      "capacity is released after completion",
+    );
+    // A small archive whose valid XML creates a large object graph: the worker
+    // reaches its heap bound, while the HTTP process and later imports survive.
+    const memoryZip = await JSZip.loadAsync(normal);
+    const rows = Array.from(
+      { length: 150000 },
+      (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>1</v></c></row>`,
+    ).join("");
+    memoryZip.file(
+      "xl/worksheets/sheet1.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>`,
+    );
+    const dense = await memoryZip.generateAsync({
+      type: "nodebuffer",
+      compression: "DEFLATE",
+    });
+    assert.ok(dense.length < 1_000_000);
+    const exhausted = await request(dense);
+    assert.equal(exhausted.status, 413);
+    assert.match((await exhausted.json()).error, /memory limit|15 seconds/);
+    assert.equal(
+      (await request(normal)).status,
+      200,
+      "parser recovers after resource exhaustion",
+    );
+    const bad = await request(Buffer.from("not a workbook"));
+    assert.equal(bad.status, 400);
+    assert.equal((await fetch(url + "/api/health")).status, 200);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    store.close();
+  }
+});
+
+test("attack boundary checks reject anonymous access, forged sessions, privilege escalation and cross-tenant identifiers", async () => {
+  const { Operations } = await import("../server/domain.js");
+  const { Advanced } = await import("../server/advanced.js");
+  const s = new Store(":memory:"),
+    o = new Operations(s),
+    advanced = new Advanced(o);
+  const password = "synthetic-boundary-password";
+  for (const org of ["a", "b"])
+    s.db
+      .prepare("INSERT INTO organizations VALUES(?,?)")
+      .run(org, "Synthetic " + org);
+  const admin = s.createUser(
+      "a",
+      "security-owner@test.invalid",
+      "Owner",
+      password,
+      "admin",
+    ),
+    other = s.createUser(
+      "b",
+      "security-other@test.invalid",
+      "Other",
+      password,
+      "admin",
+    );
+  const project = o.create(admin, "project", { name: "Visible job" }),
+    hidden = o.create(other, "project", { name: "Other tenant private job" });
+  const task = o.create(admin, "task", {
+    projectId: project.id,
+    name: "Unpublished work",
+    section: "A",
+    target: 10,
+    unit: "ea",
+    unitHours: 1,
+  });
+  const worker = o.create(admin, "worker", {
+    name: "Synthetic worker",
+    trade: "Electrical",
+  });
+  o.create(admin, "assignment", {
+    projectId: project.id,
+    taskId: task.id,
+    workerId: worker.id,
+    date: "2026-12-01",
+    start: 8,
+    hours: 8,
+  });
+  const field = s.createUser(
+      "a",
+      "security-field@test.invalid",
+      "Field",
+      password,
+      "worker",
+      worker.id,
+    ),
+    viewer = s.createUser(
+      "a",
+      "security-viewer@test.invalid",
+      "Viewer",
+      password,
+      "viewer",
+    );
+  advanced.grants(admin, { userId: viewer.id, projectIds: [project.id] });
+  const hiddenTask = o.create(other, "task", {
+    projectId: hidden.id,
+    name: "Private task",
+    section: "B",
+    target: 1,
+    unit: "ea",
+    unitHours: 1,
+  });
+  const hiddenFile = randomUUID();
+  s.db
+    .prepare(
+      "INSERT INTO attachments(id,org,kind,entity,name,mime,bytes,created_at,author) VALUES(?,?,?,?,?,?,?,?,?)",
+    )
+    .run(
+      hiddenFile,
+      "b",
+      "task",
+      hiddenTask.id,
+      "private.pdf",
+      "application/pdf",
+      Buffer.from("%PDF-1.4 fixture"),
+      new Date().toISOString(),
+      other.id,
+    );
+  const server = createApp(s).listen(0, "127.0.0.1");
+  await new Promise<void>((r) => server.once("listening", r));
+  const url = `http://127.0.0.1:${(server.address() as any).port}`;
+  const req = (
+    path: string,
+    cookie = "",
+    body?: any,
+    method = body === undefined ? "GET" : "POST",
+    headers: Record<string, string> = {},
+  ) =>
+    fetch(url + path, {
+      method,
+      headers: {
+        cookie,
+        "content-type": "application/json",
+        "idempotency-key": randomUUID(),
+        ...headers,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const login = async (email: string) => {
+    const r = await req("/api/login", "", { email, password });
+    assert.equal(r.status, 200);
+    return r.headers.get("set-cookie")!.split(";")[0];
+  };
+  try {
+    for (const path of [
+      "/api/v1/workspace",
+      "/api/v1/users",
+      "/api/v1/organization/export",
+      "/api/v1/financial/export",
+      "/api/v1/attachments/" + hiddenFile,
+    ]) {
+      assert.equal((await req(path)).status, 401, path);
+      assert.equal(
+        (await req(path, "fieldops_session=" + "a".repeat(64))).status,
+        401,
+        path,
+      );
+    }
+    const w = await login("security-field@test.invalid"),
+      v = await login("security-viewer@test.invalid"),
+      a = await login("security-owner@test.invalid");
+    assert.equal((await req("/api/v1/workspace", w)).status, 200);
+    const published = await (await req("/api/v1/workspace", v)).json();
+    assert.deepEqual(published.data.project, []);
+    assert.ok(!JSON.stringify(published).includes("Unpublished work"));
+    for (const cookie of [w, v]) {
+      for (const path of [
+        "/api/v1/users",
+        "/api/v1/organization/export",
+        "/api/v1/financial/export",
+      ])
+        assert.equal((await req(path, cookie)).status, 403, path);
+      assert.equal(
+        (
+          await req("/api/v1/operations/grants", cookie, {
+            userId: field.id,
+            projectIds: [project.id],
+            payroll: true,
+          })
+        ).status,
+        403,
+      );
+      assert.equal(
+        (
+          await req("/api/v1/records/project", cookie, {
+            name: "Escalation",
+            role: "admin",
+          })
+        ).status,
+        403,
+      );
+    }
+    assert.equal(
+      (await req("/api/v1/tenants/switch", a, { org: "b" })).status,
+      403,
+    );
+    assert.equal(
+      (await req("/api/v1/attachments/" + hiddenFile, a)).status,
+      404,
+    );
+    assert.equal(
+      (
+        await req(
+          "/api/v1/records/project/" + hidden.id,
+          a,
+          { version: 1, name: "Overwrite" },
+          "PATCH",
+        )
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await req("/api/v1/records/project", a, { name: "CSRF" }, "POST", {
+          Origin: "https://hostile.invalid",
+        })
+      ).status,
+      403,
+    );
+    const second = await login("security-owner@test.invalid");
+    assert.equal(
+      (
+        await req("/api/v1/me/password", a, {
+          currentPassword: password,
+          password: "synthetic-changed-password",
+        })
+      ).status,
+      200,
+    );
+    for (const cookie of [a, second])
+      assert.equal((await req("/api/v1/workspace", cookie)).status, 401);
+    assert.equal((await req("/api/logout", w, {})).status, 200);
+    assert.equal((await req("/api/v1/workspace", w)).status, 401);
+    assert.equal(
+      s.get("b", "project", hidden.id).name,
+      "Other tenant private job",
+    );
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+    s.close();
+  }
+});

@@ -863,9 +863,13 @@ export function createApp(store: Store) {
             .map((i) => i.path.join(".") + ": " + i.message)
             .join("; "),
         });
+      // body-parser errors can carry the entire request body, including passwords.
+      if (e?.type === "entity.parse.failed")
+        return r.status(400).json({ error: "Malformed JSON request" });
       const status =
         e instanceof Fault ? e.status : e.status === 413 ? 413 : 500;
-      if (status === 500) console.error(e);
+      if (status === 500)
+        console.error("FieldOps request failed", { type: e?.name || "Error" });
       r.status(status).json({
         error:
           status === 500

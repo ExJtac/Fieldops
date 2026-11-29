@@ -1,7 +1,7 @@
-import ExcelJS from "exceljs";
+import { Worker } from "node:worker_threads";
 import { date } from "./schemas.js";
 import { Operations } from "./domain.js";
-import { type Actor, requireThat, hash } from "./store.js";
+import { type Actor, requireThat, hash, Fault } from "./store.js";
 export type ImportRow = {
   partNumber: string;
   manufacturer: string;
@@ -176,46 +176,74 @@ export function commitImport(ops: Operations, a: Actor, raw: any) {
   });
   return { count: results.length };
 }
+// Import decoding owns its process-wide resource budget across both HTTP entry points.
+let activeImports = 0;
 export async function decodeWorkbook(base64: string, format: string) {
-  requireThat(base64.length < 12_000_000, "File too large");
-  const wb = new ExcelJS.Workbook();
-  if (format === "xlsx")
-    await wb.xlsx.load(Buffer.from(base64, "base64") as any);
-  else {
-    const { Readable } = await import("node:stream");
-    await wb.csv.read(Readable.from(Buffer.from(base64, "base64")));
-  }
-  const sheet = wb.worksheets[0];
   requireThat(
-    sheet && sheet.rowCount <= 5001,
-    "Workbook requires a first sheet with at most 5000 data rows",
+    typeof base64 === "string" && base64.length < 12_000_000,
+    "File too large",
+    413,
   );
-  const cellValue = (v: any): string | number | boolean => {
-    if (v instanceof Date) return v.toISOString().slice(0, 10);
-    if (v && typeof v === "object") {
-      if ("formula" in v || "sharedFormula" in v) return cellValue(v.result);
-      if (Array.isArray(v.richText))
-        return v.richText.map((x: any) => x.text).join("");
-      if (typeof v.text === "string") return v.text;
-      return "";
+  requireThat(["xlsx", "csv"].includes(format), "Choose CSV or XLSX");
+  requireThat(
+    activeImports < 2,
+    "Import capacity is busy. Retry when another import finishes.",
+    429,
+  );
+  activeImports++;
+  let worker: Worker | undefined,
+    timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    worker = new Worker(new URL("./workbook-worker.mjs", import.meta.url), {
+      workerData: { base64, format },
+      resourceLimits: {
+        maxOldGenerationSizeMb: 128,
+        maxYoungGenerationSizeMb: 16,
+      },
+    });
+    return await new Promise<Record<string, string | number | boolean>[]>(
+      (resolve, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Fault(
+                "Workbook parsing exceeded 15 seconds. Split the file and retry.",
+                413,
+              ),
+            ),
+          15000,
+        );
+        worker!.once("message", (result) => {
+          if (result.error) reject(new Fault(result.error, result.status));
+          else resolve(result.rows);
+        });
+        worker!.once("error", (error: NodeJS.ErrnoException) => {
+          const exhausted = error.code === "ERR_WORKER_OUT_OF_MEMORY";
+          reject(
+            new Fault(
+              exhausted
+                ? "Workbook parsing exceeded its memory limit. Split the file and retry."
+                : "Workbook parser is unavailable. Retry or check the installation.",
+              exhausted ? 413 : 500,
+            ),
+          );
+        });
+        worker!.once("exit", () =>
+          reject(
+            new Fault(
+              "Workbook parser stopped before completing. Check the file and retry.",
+              400,
+            ),
+          ),
+        );
+      },
+    );
+  } finally {
+    clearTimeout(timer);
+    try {
+      await worker?.terminate();
+    } finally {
+      activeImports--;
     }
-    return v ?? "";
-  };
-  const headers = Array.from({ length: sheet.columnCount }, (_, i) =>
-    String(cellValue(sheet.getRow(1).getCell(i + 1).value)).trim(),
-  );
-  requireThat(
-    headers.length > 0 &&
-      headers.every(Boolean) &&
-      new Set(headers).size === headers.length,
-    "Column headers must be nonempty and unique",
-  );
-  return Array.from({ length: sheet.rowCount - 1 }, (_, i) =>
-    Object.fromEntries(
-      headers.map((h, j) => {
-        const v = sheet.getRow(i + 2).getCell(j + 1).value;
-        return [h, cellValue(v)];
-      }),
-    ),
-  );
+  }
 }

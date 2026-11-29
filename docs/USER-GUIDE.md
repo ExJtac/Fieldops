@@ -96,3 +96,9 @@ From 0.3.6 onward, an open tab checks the published app version on reconnect, fo
 The offline update action is disabled while an entry has unsaved changes, a correction/review is open or an operation is running. Save the entry and finish or cancel the review first. Saved encrypted drafts do not need to be synced before updating. Reload locks the kit; unlock with the same passphrase, reconnect and sync normally. Online forms must be saved before choosing reload; the update notice warns about unsaved online changes.
 
 The first upgrade from 0.3.5 or earlier still requires manually saving work and reloading each tab, because those versions have no update notice. A browser close/reload warning also protects unsaved offline work in 0.3.6 where the browser supports it. No data or passphrases are placed in the app shell cache.
+
+### Import resource limits
+
+CSV/XLSX imports accept files encoded in fewer than 12 million base64 characters and at most 5000 data rows on the first sheet. XLSX archives may contain at most 1000 parts, with at most 8 MiB expanded content per part and 32 MiB combined. Actual decompressed bytes are checked; compressed file size alone is not trusted. Remove embedded media or split a workbook when it exceeds these bounds.
+
+Two import parsers can run concurrently per server. Each runs in a worker thread with a 128 MiB old-generation / 16 MiB young-generation JavaScript heap budget and a 15-second deadline. Those are parser heap limits, not total server memory guarantees. A busy parser returns a retry message; failed or oversized workbooks leave the original records unchanged. After reducing or correcting a file, retry the same preview and review its mappings normally.

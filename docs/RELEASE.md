@@ -1,5 +1,16 @@
 # CAS FieldOps release history
 
+## 0.3.7 — security repairs and adversarial checks
+
+November 29, 2026 (America/Denver). Two weaknesses were reproduced against synthetic installations before repair:
+
+- Malformed anonymous login JSON returned 500 and the body-parser exception placed the supplied password in server logs. It now returns a generic 400 without logging or echoing the request body. Unexpected server errors log only their error type rather than entire exception objects. This was a credential exposure to log readers, not evidence that anonymous visitors could read those logs.
+- An authenticated importer could submit an XLSX under 100 KB containing over 16 MiB of expanded padding; the prior parser accepted it without an expansion budget. Actual archive bytes are now streamed through 8 MiB per-part / 32 MiB combined limits before Excel parsing. Import decoding runs in a separate worker thread with bounded JavaScript heap, a 15-second deadline and two process-wide slots. A synthetic 756 KB workbook with a large XML object graph triggered the worker heap limit, returned a controlled 413 and left the main application and subsequent valid imports usable. Import access still requires an authorized account; no anonymous import bypass was found in the tested endpoints.
+
+All 86 tests pass. The new HTTP checks include normal CSV/XLSX import controls and failure recovery, concurrent import admission, malformed archives, anonymous and forged-session access, worker/viewer privilege escalation, unpublished viewer data, cross-tenant record/attachment identifiers, hostile origins and session revocation after password change/logout. Existing supplier, financial, tenant, offline, workflow and export suites remain included. Production dependency audit reports no known advisories; JSZip is now a direct dependency on the already-resolved version for the archive boundary.
+
+Review scope also included session handling, role/project checks, file access, published-viewer projections, webhook authentication/destination restrictions and offline encryption code. Tests and code review do not prove absence of vulnerabilities. No claim of independent penetration testing, security certification or compensation guarantee is made. No database migration is needed; prior records and encrypted kits retain their formats.
+
 ## 0.3.6 — explicit updates that preserve offline work
 
 November 29, 2026 (America/Denver). Previously, an open tab did not advertise newer app files or provide an update handoff. Tabs now check the published shell version on reconnect/focus and once per minute while visible. The version comes from the built HTML, rather than assuming the server package and browser assets were deployed together. **Prepare update** verifies the downloaded cached release for existing offline installations; a separate **Reload this tab** action activates it. Other tabs never reload automatically. Online-only installations remain opted out of service-worker caching.
